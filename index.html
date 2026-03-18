@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Valorizador de Bajas de Biblioteca</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,sans-serif;background:#f4f6fa;color:#1a1a1a;padding:24px}
+  .header{background:#1e3a5f;color:white;border-radius:12px;padding:20px 28px;margin-bottom:22px}
+  .header h1{font-size:22px;font-weight:700}
+  .header p{margin-top:6px;opacity:0.8;font-size:14px}
+  .btns{display:flex;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+  .btn{border:none;border-radius:8px;padding:9px 18px;font-size:13px;cursor:pointer;font-weight:600;color:white}
+  .btn-purple{background:#6c3483}
+  .btn-navy{background:#1e3a5f;font-size:15px;padding:12px 36px}
+  .btn-navy:disabled{background:#aaa;cursor:default}
+  .btn-green{background:#27ae60;padding:9px 22px;font-size:14px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px}
+  .upload-card{display:block;border:2px dashed #aab;border-radius:10px;padding:16px 18px;cursor:pointer;background:#fafafa;transition:all .2s}
+  .upload-card.loaded{border-color:#27ae60;background:#f0faf4}
+  .upload-card.loaded.navy{border-color:#1e3a5f;background:#f0f4ff}
+  .upload-card .label{font-weight:700;font-size:14px;margin-bottom:4px;color:#333}
+  .upload-card.loaded .label{color:#27ae60}
+  .upload-card.loaded.navy .label{color:#1e3a5f}
+  .upload-card .desc{font-size:11px;color:#666;margin-bottom:6px}
+  .upload-card .count{font-size:12px;font-weight:600;color:#27ae60}
+  .upload-card.navy .count{color:#1e3a5f}
+  .upload-card .cols{font-size:11px;color:#888;margin-top:4px}
+  .upload-card .hint{font-size:12px;color:#888}
+  .error{color:#c0392b;background:#fdecea;border-radius:8px;padding:10px 16px;margin-bottom:12px;font-size:14px}
+  .warn{color:#856404;background:#fff3cd;border-radius:8px;padding:10px 16px;margin-bottom:12px;font-size:13px}
+  .result-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .result-header span{font-size:15px;font-weight:600}
+  .result-header .total{margin-left:16px;color:#1e3a5f;font-weight:700}
+  .table-wrap{overflow-x:auto;border-radius:10px;border:1px solid #ddd;margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  thead tr{background:#1e3a5f;color:white}
+  th{padding:9px 10px;white-space:nowrap;text-align:left}
+  th.right,td.right{text-align:right}
+  tbody tr:nth-child(even){background:#f8f9fc}
+  tbody tr:nth-child(odd){background:white}
+  td{padding:7px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+  tfoot tr{background:#e8edf5;font-weight:700}
+  .note{font-size:11px;color:#777;margin-top:4px}
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>📚 Valorizador de Bajas de Biblioteca</h1>
+  <p>Cruza el formulario de solicitud de valorizaciones con la lista de items (Symphony) y calcula la valorización automáticamente.</p>
+</div>
+
+<div class="btns">
+  <button class="btn btn-purple" onclick="descargarPlantillaFormulario()">⬇ Plantilla Valorización Descartes</button>
+  <button class="btn btn-purple" onclick="descargarPlantillaInventario()">⬇ Plantilla Lista Items</button>
+</div>
+
+<div class="grid">
+  <label class="upload-card" id="card-inv" onclick="document.getElementById('file-inv').click()">
+    <div class="label">📂 1. Subir Plantilla Lista Items</div>
+    <div class="desc">ID DEL ITEM · N° CONTROL INTERNO · TITULO · AUTOR · FECHA DE COMPRA · FECHA ULTIMO INVENTARIO · VALOR SP · Compra · CircNote</div>
+    <div class="hint">Haz clic para seleccionar .xlsx</div>
+    <input type="file" id="file-inv" accept=".xlsx,.xls" onchange="handleInventario(event)"/>
+  </label>
+  <label class="upload-card navy" id="card-form" onclick="document.getElementById('file-form').click()">
+    <div class="label">📂 2. Subir Plantilla Valorización Descartes</div>
+    <div class="desc">ID DEL ITEM · N° CONTROL INTERNO · TITULO-AUTOR · TIPO DE MATERIAL · ESCUELA · MOTIVO DESCARTE</div>
+    <div class="hint">Haz clic para seleccionar .xlsx</div>
+    <input type="file" id="file-form" accept=".xlsx,.xls" onchange="handleFormulario(event)"/>
+  </label>
+</div>
+
+<button class="btn btn-navy" id="btn-procesar" onclick="procesar()" disabled>Calcular Valorización</button>
+<div id="error-box" style="display:none" class="error"></div>
+<div id="warn-box" style="display:none" class="warn"></div>
+<div id="result-section" style="display:none">
+  <div class="result-header">
+    <div><span id="result-count"></span><span class="total" id="result-total"></span></div>
+    <button class="btn btn-green" onclick="exportar()">⬇ Exportar Excel</button>
+  </div>
+  <div class="table-wrap"><table id="result-table"></table></div>
+  <div class="note">* "No" y "Valorizado en sede" no se incluyen en el total · ⚠️ indica escuela no identificada</div>
+</div>
+
+<script>
+// ── Tablas ────────────────────────────────────────────────────────────────────
+const ESCUELA_COD = {
+  "administracion y negocios":"EAN","adminitracion y negocios":"EAN",
+  "comunicacion":"ECC","construccion":"ECO","diseno":"EDI","ingenieria":"EIN",
+  "informatica y telecomunicaciones":"EIT","recursos naturales":"ERN",
+  "salud":"ESA","turismo":"ETU","gastronomia":"EGA",
+  "programas transversales":"PRO","literatura":"PRO","recreacion":"PRO",
+  "obras generales":"PRO","transversales":"PRO","formacion general":"PRO","pastoral":"PRO",
+};
+const VIDA_UTIL = {EAN:5,ECC:10,ECO:5,EDI:5,EIN:5,EIT:3,ERN:5,ESA:3,ETU:5,EGA:5,PRO:5};
+const VALORES = {
+  2026:{EAN:30252,ECC:51478,ECO:11067,EDI:27604,EGA:26228,EIN:55013,EIT:78448,ERN:76691,ESA:94612,ETU:51852,PRO:18300},
+  2025:{EAN:65872,ECC:62358,ECO:59120,EDI:45149,EGA:62609,EIN:65400,EIT:64201,ERN:63128,ESA:136034,ETU:60220,PRO:68409},
+  2024:{EAN:54725,ECC:53745,ECO:69796,EDI:69993,EIN:105983,EIT:56230,ERN:103623,ESA:69225,ETU:76535,PRO:84841},
+  2023:{EAN:57845,ECC:59174,ECO:57634,EDI:56689,EIN:90715,EIT:100510,ERN:90715,ESA:119374,ETU:57917,PRO:59905},
+  2022:{EAN:37854,ECC:69202,ECO:60899,EDI:62257,EIN:107909,EIT:69990,ERN:72993,ESA:89913,ETU:44032,PRO:17203},
+  2021:{EAN:44556,ECC:43589,ECO:77236,EDI:67079,EIN:53338,EIT:58984,ERN:52442,ESA:77507,ETU:67716,PRO:70982},
+  2020:{EAN:38640,ECC:46233,ECO:39485,EDI:30119,EIN:34030,EIT:42865,ERN:30904,ESA:60218,ETU:48796,PRO:41255},
+  2019:{EAN:47969,ECC:46811,ECO:100742,EDI:65292,EIN:70139,EIT:80084,ERN:42605,ESA:151005,ETU:84478,PRO:76569},
+  2018:{EAN:35279,ECC:45105,ECO:53297,EDI:43071,EIN:45868,EIT:51950,ERN:68295,ESA:70925,ETU:51339,PRO:51681},
+  2017:{EAN:33714,ECC:30535,ECO:34891,EDI:32373,EIN:43799,EIT:77231,ERN:42815,ESA:56668,ETU:98193,PRO:50024},
+  2016:{EAN:31731,ECC:32515,ECO:36109,EDI:34201,EIN:46131,EIT:45238,ERN:45238,ESA:57285,ETU:100158,PRO:51177},
+  2015:{EAN:31956,ECC:32539,ECO:32539,EDI:35698,EIN:74325,EIT:41118,ERN:69469,ESA:48175,ETU:45651,PRO:19080},
+  2014:{EAN:31777,ECC:27684,ECO:27684,EDI:34565,EIN:64850,EIT:47949,ERN:55033,ESA:49988,ETU:33835,PRO:33864},
+  2013:{EAN:29698,ECC:25633,ECO:25633,EDI:33558,EIN:61762,EIT:35750,ERN:51918,ESA:48066,ETU:27068,PRO:28457},
+  2012:{EAN:27755,ECC:23735,ECO:23735,EDI:32581,EIN:58821,EIT:33411,ERN:48979,ESA:46217,ETU:21655,PRO:23913},
+  2011:{EAN:25939,ECC:21977,ECO:21977,EDI:31632,EIN:56020,EIT:31225,ERN:46207,ESA:44439,ETU:17324,PRO:20095},
+  2010:{EAN:24242,ECC:20349,ECO:20349,EDI:30710,EIN:53352,EIT:29183,ERN:43591,ESA:42730,ETU:13859,PRO:16887},
+  2009:{EAN:22656,ECC:18841,ECO:18841,EDI:29816,EIN:50812,EIT:27273,ERN:41124,ESA:41087,ETU:11087,PRO:14191},
+  2008:{EAN:21174,ECC:17446,ECO:17446,EDI:28947,EIN:48392,EIT:25489,ERN:38796,ESA:39507,ETU:8870,PRO:11925},
+  2007:{EAN:19789,ECC:16153,ECO:16153,EDI:28104,EIN:46088,EIT:23822,ERN:36600,ESA:37987,ETU:7096,PRO:10021},
+  2006:{EAN:18494,ECC:14957,ECO:14957,EDI:27286,EIN:43893,EIT:22263,ERN:34528,ESA:36526,ETU:5677,PRO:8421},
+};
+const CODIGO_A_TIPO = {
+  BKCG:"Libro físico",BKRE:"Libro físico",BKRF:"Libro físico",BKAD:"Libro físico",
+  CDCG:"el CD o DVD de un libro",CDRE:"el CD o DVD de un libro",CDAD:"el CD o DVD de un libro",CDRF:"el CD o DVD de un libro",
+  DVDCG:"DVD o CD (una película o Disco musical)",DVDRE:"DVD o CD (una película o Disco musical)",DVDAD:"DVD o CD (una película o Disco musical)",DVDRF:"DVD o CD (una película o Disco musical)",
+  MPRF:"Mapas",MPCG:"Mapas",MPAD:"Mapas",LTRE:"Juegos",
+  PPCG:"Revista",PPRF:"Revista",PPAD:"Revista",PPRE:"Revista",
+  CAAD:"Calculadora",CARF:"Calculadora",
+  TTCG:"Trabajos de título",TTRE:"Trabajos de título",TTAD:"Trabajos de título",
+  EQRF_N:"Notebook",NBAD:"Tablets",NBRE:"Tablets",NBCG:"Tablets",
+};
+const COLS = ["ID DEL ITEM","N° CONTROL","Titulo-Autor","Escuela","Tipo de material","Accion","Motivo baja","Fecha de compra","Antig. (años)","Valor SP","Valor base","Valor de baja","Compra","CircNote","Comentario"];
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+const norm = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
+const fmt = n => Number(n).toLocaleString("es-CL",{style:"currency",currency:"CLP",maximumFractionDigits:0});
+const fmtDate = d => d ? d.toLocaleDateString("es-CL") : "-";
+
+const findCol = (obj, candidates) => {
+  if (!obj) return null;
+  const keys = Object.keys(obj);
+  for (const c of candidates) {
+    const found = keys.find(k => norm(k) === norm(c));
+    if (found !== undefined) return found;
+  }
+  return null;
+};
+
+const parseDate = val => {
+  if (!val && val !== 0) return null;
+  if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+  if (typeof val === "number" && val > 1 && val < 100000)
+    return new Date(Date.UTC(1899,11,30) + val*86400000);
+  const s = String(val).trim(); let m;
+  m = s.match(/^(\d{4})(\d{2})(\d{2})$/);        if(m) return new Date(+m[1],+m[2]-1,+m[3]);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if(m) return new Date(+m[3],+m[2]-1,+m[1]);
+  m = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);   if(m) return new Date(+m[3],+m[2]-1,+m[1]);
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);        if(m) return new Date(+m[1],+m[2]-1,+m[3]);
+  return null;
+};
+
+const parseValor = v => {
+  if (!v && v !== 0) return 0;
+  if (typeof v === "number") return Math.round(v/100);
+  return Math.round(parseFloat(String(v).replace(/\$/g,"").replace(/\./g,"").replace(",",".").trim())||0) / 100;
+};
+
+const resolverTipo = raw => {
+  if (!raw || String(raw).trim() === "") return "Libro físico";
+  const upper = String(raw).trim().toUpperCase();
+  return CODIGO_A_TIPO[upper] || String(raw).trim();
+};
+
+const getTipoAccion = tipo => {
+  const t = norm(tipo);
+  if ((t.includes("cd")||t.includes("dvd")) && t.includes("libro")) return "0";
+  if (t.includes("revista"))       return "No";
+  if (t.includes("calculadora"))   return "No";
+  if (t.includes("libro electr"))  return "No";
+  if (t.includes("trabajos de t")) return "No";
+  if (t.includes("notebook"))      return "Valorizado en sede";
+  if (t.includes("tablet"))        return "Valorizado en sede";
+  if (t.includes("pistola"))       return "Valorizado en sede";
+  return "Si";
+};
+
+const getEscuelaCod = nombre => {
+  const n = norm(nombre);
+  for (const [k,v] of Object.entries(ESCUELA_COD)) if (n===k) return v;
+  for (const [k,v] of Object.entries(ESCUELA_COD)) if (n.includes(k)||k.includes(n)) return v;
+  const upper = String(nombre||"").trim().toUpperCase();
+  if (VIDA_UTIL[upper]) return upper;
+  return null;
+};
+
+const resolverMotivo = raw => {
+  const m = norm(raw);
+  if (!m) return raw;
+  if (m.includes("dano")||m.includes("deterioro")||m.includes("mal estado")) return "Daño / Deterioro";
+  if (m.includes("perdid")||m.includes("extravi")||m.includes("hurto")||m.includes("robo")) return "Pérdida (Hurto, Robo)";
+  if (m.includes("obsolescen")||m.includes("retirado")||m.includes("coleccion")) return "Obsolescencia";
+  return raw;
+};
+
+const readExcel = (file, cb) => {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const wb = XLSX.read(e.target.result,{type:"array",cellDates:true,cellText:false});
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const range = XLSX.utils.decode_range(ws["!ref"]);
+    const headers = [];
+    for (let c=range.s.c;c<=range.e.c;c++) {
+      const cell = ws[XLSX.utils.encode_cell({r:range.s.r,c})];
+      headers.push(cell ? String(cell.v).replace(/,+$/,"").trim() : null);
+    }
+    const data = [];
+    for (let r=range.s.r+1;r<=range.e.r;r++) {
+      const row={}; let hasData=false;
+      for (let c=range.s.c;c<=range.e.c;c++) {
+        const h=headers[c-range.s.c]; if(!h) continue;
+        const cell=ws[XLSX.utils.encode_cell({r,c})];
+        row[h]=cell?cell.v:"";
+        if(cell&&cell.v!=="") hasData=true;
+      }
+      if(hasData) data.push(row);
+    }
+    cb(data);
+  };
+  reader.readAsArrayBuffer(file);
+};
+
+const makeTextSheet = (rows, headers) => {
+  const ws = XLSX.utils.json_to_sheet(rows,{header:headers});
+  const range = XLSX.utils.decode_range(ws["!ref"]);
+  for (let r=range.s.r;r<=range.e.r;r++)
+    for (let c=range.s.c;c<=range.e.c;c++) {
+      const cell=ws[XLSX.utils.encode_cell({r,c})];
+      if(cell) cell.t="s";
+    }
+  return ws;
+};
+
+// ── Estado ────────────────────────────────────────────────────────────────────
+let dataFormulario = null, dataInventario = null, dataResultado = null;
+
+const checkReady = () => {
+  document.getElementById("btn-procesar").disabled = !(dataFormulario && dataInventario);
+};
+
+const setCardLoaded = (id, count, headers, navy) => {
+  const card = document.getElementById(id);
+  card.classList.add("loaded");
+  if (navy) card.classList.add("navy");
+  card.querySelector(".label").textContent = "✅ " + card.querySelector(".label").textContent.replace("📂 ","");
+  card.querySelector(".hint").textContent = count + " registros cargados";
+  const colDiv = document.createElement("div");
+  colDiv.className = "cols";
+  colDiv.textContent = "Columnas: " + headers.join(", ");
+  card.appendChild(colDiv);
+};
+
+function handleInventario(e) {
+  const f = e.target.files[0]; if(!f) return;
+  readExcel(f, d => {
+    dataInventario = d;
+    setCardLoaded("card-inv", d.length, Object.keys(d[0]||{}), false);
+    checkReady();
+  });
+}
+
+function handleFormulario(e) {
+  const f = e.target.files[0]; if(!f) return;
+  readExcel(f, d => {
+    dataFormulario = d;
+    setCardLoaded("card-form", d.length, Object.keys(d[0]||{}), true);
+    checkReady();
+  });
+}
+
+// ── Procesar ──────────────────────────────────────────────────────────────────
+function procesar() {
+  try {
+    const errBox = document.getElementById("error-box");
+    const warnBox = document.getElementById("warn-box");
+    errBox.style.display = "none";
+    warnBox.style.display = "none";
+
+    const f = {
+      id:     findCol(dataFormulario[0],["ID DEL ITEM"]),
+      ctrl:   findCol(dataFormulario[0],["N CONTROL INTERNO","N° CONTROL INTERNO","CONTROL INTERNO"]),
+      titulo: findCol(dataFormulario[0],["TITULO-AUTOR","TITULO AUTOR","TITULO"]),
+      tipo:   findCol(dataFormulario[0],["TIPO DE MATERIAL"]),
+      esc:    findCol(dataFormulario[0],["ESCUELA"]),
+      motivo: findCol(dataFormulario[0],["MOTIVO DESCARTE"]),
+    };
+    const inv = {
+      id:       findCol(dataInventario[0],["ID DEL ITEM"]),
+      fecha:    findCol(dataInventario[0],["FECHA DE COMPRA"]),
+      finv:     findCol(dataInventario[0],["FECHA ULTIMO INVENTARIO"]),
+      valor:    findCol(dataInventario[0],["VALOR SP"]),
+      compra:   findCol(dataInventario[0],["Compra"]),
+      circnote: findCol(dataInventario[0],["CircNote"]),
+    };
+
+    if (!f.id||!f.esc) { showError("Faltan columnas en el formulario: ID DEL ITEM, ESCUELA."); return; }
+    if (!inv.id||!inv.fecha) { showError("Faltan columnas en el inventario: ID DEL ITEM, FECHA DE COMPRA."); return; }
+
+    const lookup = {};
+    for (const row of dataInventario) {
+      const id = String(row[inv.id]||"").trim();
+      if (id) lookup[id] = row;
+    }
+
+    const hoy = new Date(), rows = [], noEncontrados = [];
+
+    for (const item of dataFormulario) {
+      const id = String(item[f.id]||"").trim(); if(!id) continue;
+      const tipoRaw   = f.tipo   ? String(item[f.tipo]||"").trim()   : "";
+      const tipo      = resolverTipo(tipoRaw);
+      const escNombre = f.esc    ? String(item[f.esc]||"").trim()    : "";
+      const motivo    = resolverMotivo(f.motivo ? String(item[f.motivo]||"").trim() : "");
+      const titulo    = f.titulo ? String(item[f.titulo]||"").trim() : "";
+      const ctrl      = f.ctrl   ? String(item[f.ctrl]||"").trim()   : "";
+      const escCod    = getEscuelaCod(escNombre);
+      const invRow    = lookup[id];
+      if (!invRow) noEncontrados.push(id);
+
+      const fechaCompraRaw = invRow ? invRow[inv.fecha] : null;
+      const fechaCompra    = (fechaCompraRaw && String(fechaCompraRaw).trim()!=="0") ? parseDate(fechaCompraRaw) : null;
+      const fechaInvRaw    = invRow && inv.finv ? invRow[inv.finv] : null;
+      const fechaInv       = (fechaInvRaw && String(fechaInvRaw).trim()!=="0") ? parseDate(fechaInvRaw) : null;
+      const valorSP        = invRow && inv.valor    ? parseValor(invRow[inv.valor])           : 0;
+      const compraRef      = invRow && inv.compra   ? String(invRow[inv.compra]||"").trim()   : "";
+      const circNoteRef    = invRow && inv.circnote ? String(invRow[inv.circnote]||"").trim() : "";
+      const anioCompra     = fechaCompra ? fechaCompra.getFullYear() : null;
+      const aniosTrans     = fechaCompra ? (hoy.getTime()-fechaCompra.getTime())/(1000*60*60*24*365.25) : null;
+
+      const accion = getTipoAccion(tipo);
+      let valorBase=0, valorBaja=0;
+
+      if (accion==="No") { valorBaja="No"; }
+      else if (accion==="Valorizado en sede") { valorBaja="Valorizado en sede"; }
+      else if (accion==="0") { valorBaja=0; }
+      else {
+        if (valorSP>0) { valorBase=valorSP; }
+        else if (escCod&&anioCompra&&VALORES[anioCompra]&&VALORES[anioCompra][escCod]) { valorBase=VALORES[anioCompra][escCod]; }
+        const vidaUtil=VIDA_UTIL[escCod]||5;
+        if (valorBase>0&&aniosTrans!==null&&vidaUtil>0) {
+          valorBaja=Math.max(0,Math.round(valorBase-(valorBase/vidaUtil)*aniosTrans));
+        }
+      }
+
+      const alertas=[];
+      if (fechaInv) {
+        const meses=(hoy.getTime()-fechaInv.getTime())/(1000*60*60*24*30.44);
+        if (meses<=3&&norm(motivo).includes("perdid")) alertas.push("Ojo, inventariado en los ultimos 3 meses");
+      }
+      if (!invRow)                                      alertas.push("Sin datos en inventario");
+      if (invRow&&!fechaCompra)                         alertas.push("Item sin fecha de compra en Symphony");
+      if (accion==="Si"&&!escCod)                       alertas.push("Escuela no reconocida: "+escNombre);
+      if (accion==="Si"&&escCod&&valorBase===0)         alertas.push("Sin valor base para "+escCod+" año "+anioCompra);
+
+      rows.push({
+        "ID DEL ITEM":      id,
+        "N° CONTROL":       ctrl,
+        "Titulo-Autor":     titulo,
+        "Escuela":          escNombre+(escCod?" ("+escCod+")":"  ⚠️"),
+        "Tipo de material": tipo,
+        "Accion":           accion,
+        "Motivo baja":      motivo,
+        "Fecha de compra":  fmtDate(fechaCompra),
+        "Antig. (años)":    aniosTrans!==null ? aniosTrans.toFixed(1) : "-",
+        "Valor SP":         valorSP,
+        "Valor base":       typeof valorBase==="number" ? valorBase : 0,
+        "Valor de baja":    valorBaja,
+        "Compra":           compraRef,
+        "CircNote":         circNoteRef,
+        "Comentario":       alertas.join(" | "),
+      });
+    }
+
+    dataResultado = rows;
+
+    if (noEncontrados.length>0) {
+      warnBox.textContent = "⚠️ "+noEncontrados.length+" ID(s) no encontrados en Symphony: "+noEncontrados.slice(0,8).join(", ")+(noEncontrados.length>8?" ...":"");
+      warnBox.style.display="block";
+    }
+
+    renderTable(rows);
+  } catch(err) {
+    showError("Error al procesar: "+err.message);
+  }
+}
+
+function showError(msg) {
+  const errBox = document.getElementById("error-box");
+  errBox.textContent = msg;
+  errBox.style.display = "block";
+}
+
+function renderTable(rows) {
+  const totalNum = rows.reduce((s,r)=>s+(typeof r["Valor de baja"]==="number"?r["Valor de baja"]:0),0);
+  document.getElementById("result-count").textContent = rows.length+" items procesados";
+  document.getElementById("result-total").textContent = "  Total valorizado: "+fmt(totalNum);
+
+  const valRight = ["Valor SP","Valor base","Valor de baja","Antig. (años)"];
+  let html = "<thead><tr>";
+  COLS.forEach(h => { html+=`<th class="${valRight.includes(h)?'right':''}">${h}</th>`; });
+  html += "</tr></thead><tbody>";
+
+  rows.forEach((r,i) => {
+    html += `<tr>`;
+    COLS.forEach(h => {
+      const isValNum = ["Valor SP","Valor base","Valor de baja"].includes(h);
+      const isRight  = valRight.includes(h);
+      let color="";
+      if (h==="Valor de baja") {
+        if (r[h]==="No"||r[h]==="Valorizado en sede") color="#6c3483";
+        else if (r[h]===0) color="#c0392b";
+        else color="#1a6b2f";
+      }
+      if (h==="Accion") {
+        if (r[h]==="No") color="#c0392b";
+        else if (r[h]==="Valorizado en sede") color="#6c3483";
+        else if (r[h]==="0") color="#888";
+        else color="#1a6b2f";
+      }
+      if (h==="Comentario"&&String(r[h]).includes("inventariado")) color="#c0392b";
+      const val = isValNum&&typeof r[h]==="number" ? fmt(r[h]) : r[h];
+      html+=`<td class="${isRight?'right':''}" style="color:${color||'inherit'};font-weight:${h==='Valor de baja'?600:400}" title="${String(r[h])}">${val}</td>`;
+    });
+    html += "</tr>";
+  });
+
+  html += `</tbody><tfoot><tr>`;
+  COLS.forEach((h,i) => {
+    if (i===COLS.length-4) html+=`<td colspan="3" class="right" style="padding:9px 10px">TOTAL VALORIZADO:</td>`;
+    else if (i===COLS.length-3||i===COLS.length-2) return;
+    else if (i===COLS.length-1) html+=`<td class="right" style="color:#1e3a5f;padding:9px 10px">${fmt(totalNum)}</td><td></td>`;
+    else html+=`<td></td>`;
+  });
+  html += "</tr></tfoot>";
+
+  document.getElementById("result-table").innerHTML = html;
+  document.getElementById("result-section").style.display = "block";
+}
+
+// ── Exportar ──────────────────────────────────────────────────────────────────
+function exportar() {
+  if (!dataResultado) return;
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.json_to_sheet(dataResultado);
+  ws1["!cols"] = COLS.map(()=>({wch:18}));
+  XLSX.utils.book_append_sheet(wb, ws1, "Valoracion");
+
+  const total       = dataResultado.reduce((s,r)=>s+(typeof r["Valor de baja"]==="number"?r["Valor de baja"]:0),0);
+  const valorizados = dataResultado.filter(r=>typeof r["Valor de baja"]==="number"&&r["Valor de baja"]>0);
+  const enCero      = dataResultado.filter(r=>r["Valor de baja"]===0&&r["Accion"]==="Si");
+  const noValoriza  = dataResultado.filter(r=>r["Accion"]==="No");
+  const enSede      = dataResultado.filter(r=>r["Accion"]==="Valorizado en sede");
+  const cdDvd       = dataResultado.filter(r=>r["Accion"]==="0");
+
+  const resumen = [
+    {"Concepto":"TOTAL ITEMS PROCESADOS","Cantidad":dataResultado.length,"Valor total":""},
+    {"Concepto":"","Cantidad":"","Valor total":""},
+    {"Concepto":"Items con valor de baja mayor a $0","Cantidad":valorizados.length,"Valor total":total},
+    {"Concepto":"Items valorizados en $0 (vida útil superada o sin valor base)","Cantidad":enCero.length,"Valor total":0},
+    {"Concepto":"CD/DVD de libro (valor siempre $0)","Cantidad":cdDvd.length,"Valor total":0},
+    {"Concepto":"No valorizable (Revista, Calculadora, Libro-e, TT)","Cantidad":noValoriza.length,"Valor total":""},
+    {"Concepto":"Valorizado en sede (Notebook, Tablet, Pistola RFID)","Cantidad":enSede.length,"Valor total":""},
+    {"Concepto":"","Cantidad":"","Valor total":""},
+    {"Concepto":"TOTAL VALORIZADO ($)","Cantidad":"","Valor total":total},
+  ];
+  const ws2 = XLSX.utils.json_to_sheet(resumen,{header:["Concepto","Cantidad","Valor total"]});
+  ws2["!cols"]=[{wch:55},{wch:12},{wch:18}];
+  XLSX.utils.book_append_sheet(wb, ws2, "Resumen");
+  XLSX.writeFile(wb,"valoracion_bajas.xlsx");
+}
+
+// ── Plantillas ────────────────────────────────────────────────────────────────
+function descargarPlantillaFormulario() {
+  const h = ["ID DEL ITEM","N CONTROL INTERNO","TITULO-AUTOR","TIPO DE MATERIAL","ESCUELA","MOTIVO DESCARTE"];
+  const datos = [
+    {"ID DEL ITEM":"Ej: 35621002408146","N CONTROL INTERNO":"Ej: 12345","TITULO-AUTOR":"Ej: Historia de Chile / Autor","TIPO DE MATERIAL":"Ej: Libro fisico o BKRF","ESCUELA":"Ej: Administracion y Negocios","MOTIVO DESCARTE":"Ej: Obsolescencia"},
+    {"ID DEL ITEM":"35621002408146","N CONTROL INTERNO":"12345","TITULO-AUTOR":"Decors et presentaciones / Legland","TIPO DE MATERIAL":"Libro fisico","ESCUELA":"Administracion y Negocios","MOTIVO DESCARTE":"Obsolescencia"},
+  ];
+  const ws = makeTextSheet(datos,h); ws["!cols"]=h.map(()=>({wch:26}));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Valorizacion Descartes");
+  XLSX.writeFile(wb,"Plantilla Valorización Descartes.xlsx");
+}
+
+function descargarPlantillaInventario() {
+  const h = ["ID DEL ITEM","N CONTROL INTERNO","TITULO","AUTOR","FECHA DE COMPRA","FECHA ULTIMO INVENTARIO","VALOR SP","Compra","CircNote"];
+  const datos = [
+    {"ID DEL ITEM":"Ej: 35621002408146","N CONTROL INTERNO":"Ej: 12345","TITULO":"Ej: Historia de Chile","AUTOR":"Ej: Autor","FECHA DE COMPRA":"Ej: 20060110 (aaaammdd)","FECHA ULTIMO INVENTARIO":"Ej: 20241201 (vacio si nunca)","VALOR SP":"Ej: 1500000","Compra":"Ej: Licitacion","CircNote":"Ej: Compra directa"},
+    {"ID DEL ITEM":"35621002408146","N CONTROL INTERNO":"12345","TITULO":"Decors et presentaciones","AUTOR":"J. P. Legland","FECHA DE COMPRA":"20060110","FECHA ULTIMO INVENTARIO":"","VALOR SP":"0","Compra":"","CircNote":""},
+  ];
+  const ws = makeTextSheet(datos,h); ws["!cols"]=h.map(()=>({wch:24}));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"Lista Items");
+  XLSX.writeFile(wb,"Plantilla Lista Items.xlsx");
+}
+</script>
+</body>
+</html>
